@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="so">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>C.s company — Reminder & Payments</title>
+<style>
+  :root{font-family:Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;}
+  body{margin:0;padding:20px;background:#f4f6f8;color:#1f2937;}
+  .container{max-width:1100px;margin:0 auto;background:#fff;padding:18px;border-radius:10px;box-shadow:0 6px 20px rgba(31,41,55,0.06);}
+  header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;flex-wrap:wrap;gap:10px}
+  h1{font-size:20px;margin:0}
+  .brand-sub{font-size:12px;color:#6b7280}
+  form{display:grid;grid-template-columns:1fr 1fr auto auto;gap:10px;margin-bottom:14px;}
+  input[type=text], input[type=tel], input[type=number], input[type=date]{padding:10px;border:1px solid #e5e7eb;border-radius:6px;font-size:14px}
+  button{padding:10px 12px;border:0;border-radius:6px;background:#047857;color:#fff;cursor:pointer}
+  button.secondary{background:#2563eb}
+  button.success{background:#16a34a}
+  .small-btn{padding:6px 8px;font-size:13px;border-radius:6px}
+  table{width:100%;border-collapse:collapse;margin-top:8px}
+  th, td{padding:8px 10px;text-align:left;border-bottom:1px solid #eef2f7;font-size:13px}
+  th{background:#f8fafc;color:#374151}
+  .tag{display:inline-block;padding:6px 8px;border-radius:6px;font-size:12px}
+  .tag-warning{background:#fff7ed;color:#92400e}
+  .tag-danger{background:#fff1f2;color:#7f1d1d}
+  .tag-ok{background:#ecfdf5;color:#065f46}
+  .tag-balance{background:#fef3c7;color:#92400e}
+  .tag-alert{background:#fef3c7;color:#b45309;font-weight:bold}
+  .actions button{margin-right:6px;margin-bottom:4px}
+  .message{margin-top:10px;padding:10px;border-radius:8px;background:#fef3c7;color:#92400e}
+  .alert-box{background:#fff7ed;border:1px solid #fbbf24;padding:12px;border-radius:8px;margin-bottom:14px}
+  .alert-item{margin:6px 0;padding:8px;background:#fff;border-left:4px solid #f59e0b;border-radius:4px}
+  .muted{color:#6b7280;font-size:13px}
+  .right{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .whatsapp-btn{background:#25D366;color:#fff}
+  .copy-btn{background:#f3f4f6;color:#111}
+  .settings-box{background:#f8fafc;border:1px solid #e5e7eb;padding:12px;border-radius:8px;margin-bottom:14px}
+  textarea{width:100%;min-height:80px;padding:8px;border:1px solid #d1d5db;border-radius:6px;font-family:inherit;font-size:14px;resize:vertical}
+  .placeholders{font-size:12px;color:#6b7280;margin-top:6px}
+  @media(max-width:860px){
+    form{grid-template-columns:1fr; }
+    header{flex-direction:column;align-items:flex-start;gap:8px}
+  }
+</style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>C.s company</h1>
+        <div class="brand-sub">Reminder & Monthly Payments System</div>
+      </div>
+      <div class="right">
+        <button class="success" onclick="generateBulkAlerts()">📱 Bulk WhatsApp Alerts</button>
+        <button class="secondary" onclick="exportData()">Export JSON</button>
+        <button onclick="clearAll()" title="Clear all data (localStorage)">Clear All</button>
+      </div>
+    </header>
+
+    <form id="addForm" onsubmit="event.preventDefault(); addCustomer();">
+      <input type="text" id="custName" placeholder="Magaca (tusaale: Isse Abdikadir)" required />
+      <input type="tel" id="custNumber" placeholder="Number (tusaale: 0610848799)" required />
+      <input type="number" id="monthlyFee" placeholder="Lacagta bishi (tusaale: 10)" min="0" required />
+      <button type="submit">Add Customer</button>
+    </form>
+
+    <!-- 🆕 Message Editor Box - Edit fariinta halkan -->
+    <div class="settings-box">
+      <h3 style="margin:0 0 8px 0;font-size:16px">✏️ Edit WhatsApp Message Template</h3>
+      <textarea id="messageTemplate" placeholder="Type your message here..."></textarea>
+      <div class="placeholders">
+        <strong>Placeholders (auto-replaced):</strong> {name} = Customer Name, {days} = Days Left, {fee} = Monthly Fee, {duedate} = Next Due Date
+      </div>
+      <div style="margin-top:8px">
+        <button class="small-btn success" onclick="saveMessageTemplate()">Save Template</button>
+        <button class="small-btn secondary" onclick="resetMessageTemplate()">Reset to Default</button>
+      </div>
+    </div>
+
+    <div id="alerts"></div>
+
+    <table id="custTable" aria-live="polite">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Magaca</th>
+          <th>Number</th>
+          <th>Monthly Fee</th>
+          <th>Next Due Date</th>
+          <th>Days Left</th>
+          <th>Balance</th>
+          <th>Last Payment</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="custBody"></tbody>
+    </table>
+  </div>
+
+<script>
+const STORAGE_KEY = 'cs_customers_v2';
+const MESSAGE_TEMPLATE_KEY = 'cs_message_template';
+
+// ⭐ Default message template - Edit this line haddii aad rabto default message cusub
+const DEFAULT_MESSAGE_TEMPLATE = `Asc {name}, wakhtigu wuu dhimaya {days} maalmood. Lacagta waa {fee}. Dir 0613195143.`;
+
+function loadCustomers(){
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch(e){
+    console.error('Load error', e);
+    return [];
+  }
+}
+
+function saveCustomers(arr){
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(arr));
+}
+
+function loadMessageTemplate(){
+  const saved = localStorage.getItem(MESSAGE_TEMPLATE_KEY);
+  return saved || DEFAULT_MESSAGE_TEMPLATE;
+}
+
+function saveMessageTemplate(){
+  const template = document.getElementById('messageTemplate').value;
+  localStorage.setItem(MESSAGE_TEMPLATE_KEY, template);
+  alert('✅ Message template saved successfully!');
+  render(); // Refresh to apply changes
+}
+
+function resetMessageTemplate(){
+  if(confirm('Reset to default message?')){
+    localStorage.removeItem(MESSAGE_TEMPLATE_KEY);
+    document.getElementById('messageTemplate').value = DEFAULT_MESSAGE_TEMPLATE;
+    alert('✅ Template reset to default!');
+    render();
+  }
+}
+
+function addCustomer(){
+  const name = document.getElementById('custName').value.trim();
+  const number = document.getElementById('custNumber').value.trim();
+  const monthlyFee = parseFloat(document.getElementById('monthlyFee').value);
+
+  if(!name || !number || isNaN(monthlyFee) || monthlyFee < 0){ 
+    alert('Fadlan buuxi magaca, numberka, iyo lacagta bishiba.'); 
+    return; 
+  }
+
+  const customers = loadCustomers();
+  const id = Date.now() + Math.floor(Math.random()*999);
+  const now = new Date();
+  const nextDue = addMonths(now, 1);
+  
+  const customer = { 
+    id, 
+    name, 
+    number, 
+    monthlyFee, 
+    balance: 0,
+    nextDue: nextDue.toISOString(), 
+    payments: [], 
+    createdAt: now.toISOString() 
+  };
+  
+  customers.push(customer);
+  saveCustomers(customers);
+  document.getElementById('addForm').reset();
+  render();
+}
+
+function addMonths(date, months){
+  const d = new Date(date);
+  const day = d.getDate();
+  d.setMonth(d.getMonth() + months);
+  if (d.getDate() < day) {
+    d.setDate(0);
+  }
+  return d;
+}
+
+function daysLeft(isoDate){
+  const now = new Date();
+  const due = new Date(isoDate);
+  const diff = due - now;
+  return Math.ceil(diff / (1000*60*60*24));
+}
+
+function formatPhoneForWhatsApp(phone){
+  let clean = phone.replace(/[^+\d]/g, '');
+  if(clean.startsWith('0')){
+    clean = '252' + clean.substring(1);
+  }
+  if(!clean.startsWith('252') && !clean.startsWith('+')){
+    clean = '252' + clean;
+  }
+  return clean;
+}
+
+// ⭐ Generate message using the saved template
+function generateWhatsAppMessage(name, daysLeft, nextDueDate, monthlyFee){
+  const template = loadMessageTemplate();
+  const dueDate = formatDateShort(nextDueDate);
+  
+  return template
+    .replace(/{name}/g, name)
+    .replace(/{days}/g, daysLeft)
+    .replace(/{duedate}/g, dueDate)
+    .replace(/{fee}/g, monthlyFee);
+}
+
+function sendWhatsAppAlert(id){
+  const customers = loadCustomers();
+  const c = customers.find(x => x.id == id);
+  if(!c) return;
+  
+  const dl = daysLeft(c.nextDue);
+  const message = generateWhatsAppMessage(c.name, dl, c.nextDue, c.monthlyFee);
+  const phone = formatPhoneForWhatsApp(c.number);
+  
+  const link = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+  window.open(link, '_blank');
+  
+  navigator.clipboard.writeText(message).then(() => {
+    console.log('Message copied to clipboard');
+  }).catch(() => {
+    console.log('Clipboard copy failed');
+  });
+}
+
+function generateBulkAlerts(){
+  const customers = loadCustomers();
+  const alertCustomers = customers.filter(c => {
+    const dl = daysLeft(c.nextDue);
+    return dl <= 5 && dl > 0;
+  });
+
+  if(alertCustomers.length === 0){
+    alert('✅ Ma jiraan macaamiisha 5 maalmood ka harsan.');
+    return;
+  }
+
+  let alertHTML = `<div class="alert-box">
+    <h3>📱 WhatsApp Alerts - ${alertCustomers.length} macaamiisha</h3>
+    <p class="muted">Click button kasta oo WhatsApp ku furaya message diyaar ah.</p>`;
+  
+  alertCustomers.forEach(c => {
+    const dl = daysLeft(c.nextDue);
+    alertHTML += `
+      <div class="alert-item">
+        <strong>${c.name}</strong> (${c.number}) - ${dl} maalmood ka harsan
+        <br><span class="muted">Taariikh: ${formatDateShort(c.nextDue)} | Fee: ${c.monthlyFee}</span>
+        <br><button class="small-btn whatsapp-btn" onclick="sendWhatsAppAlert('${c.id}')">📱 Send WhatsApp Alert</button>
+        <button class="small-btn copy-btn" onclick="copyMessage('${c.id}')">📋 Copy Message</button>
+      </div>
+    `;
+  });
+  
+  alertHTML += '</div>';
+  
+  document.getElementById('alerts').innerHTML = alertHTML;
+}
+
+function copyMessage(id){
+  const customers = loadCustomers();
+  const c = customers.find(x => x.id == id);
+  if(!c) return;
+  
+  const dl = daysLeft(c.nextDue);
+  const message = generateWhatsAppMessage(c.name, dl, c.nextDue, c.monthlyFee);
+  
+  navigator.clipboard.writeText(message).then(() => {
+    alert(`✅ Message copied for ${c.name}`);
+  }).catch(() => {
+    alert('❌ Failed to copy message');
+  });
+}
+
+function render(){
+  const customers = loadCustomers();
+  const tbody = document.getElementById('custBody');
+  const alertsDiv = document.getElementById('alerts');
+  tbody.innerHTML = '';
+  alertsDiv.innerHTML = '';
+
+  // Load message template into textarea
+  document.getElementById('messageTemplate').value = loadMessageTemplate();
+
+  // Auto-update balance for expired customers
+  let updated = false;
+  customers.forEach(c => {
+    const dl = daysLeft(c.nextDue);
+    if(dl <= 0 && c.monthlyFee > 0) {
+      c.balance += c.monthlyFee;
+      c.nextDue = addMonths(new Date(), 1).toISOString();
+      updated = true;
+    }
+  });
+  
+  if(updated) {
+    saveCustomers(customers);
+  }
+
+  // Show system alerts (5 days or less)
+  const urgentCustomers = customers.filter(c => {
+    const dl = daysLeft(c.nextDue);
+    return dl <= 5 && dl > 0;
+  });
+
+  if(urgentCustomers.length > 0){
+    let alertHTML = `<div class="alert-box">
+      <h3>⚠️ Urgent Alerts - ${urgentCustomers.length} macaamiisha</h3>`;
+    
+    urgentCustomers.forEach(c => {
+      const dl = daysLeft(c.nextDue);
+      alertHTML += `<div class="alert-item">
+        <strong>${c.name}</strong> (${c.number}) - ${dl} maalmood ka harsan
+      </div>`;
+    });
+    
+    alertHTML += `<button class="small-btn success" onclick="generateBulkAlerts()" style="margin-top:10px">Send All WhatsApp Alerts</button>`;
+    alertHTML += '</div>';
+    
+    alertsDiv.innerHTML = alertHTML;
+  }
+
+  customers.sort((a,b) => new Date(a.nextDue) - new Date(b.nextDue));
+
+  customers.forEach((c, idx) => {
+    const dl = daysLeft(c.nextDue);
+    const nextDueFmt = formatDateShort(c.nextDue);
+    const lastPayment = c.payments.length ? c.payments[c.payments.length-1] : null;
+    const lastPaymentText = lastPayment ? `${formatDateShort(lastPayment.date)} — ${lastPayment.amount} ` : '-';
+    
+    let statusTag = `<span class="tag tag-ok">Active</span>`;
+    let balanceTag = c.balance > 0 ? `<span class="tag tag-balance">Balance: ${c.balance} </span>` : '<span class="muted">-</span>';
+    
+    if(dl <= 0){
+      statusTag = `<span class="tag tag-danger">He is finish</span>`;
+    } else if(dl <= 5){
+      statusTag = `<span class="tag tag-warning">${dl} days left</span>`;
+    }
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${idx+1}</td>
+      <td>${escapeHtml(c.name)}</td>
+      <td>${escapeHtml(c.number)}</td>
+      <td>${escapeHtml(c.monthlyFee)}</td>
+      <td>${nextDueFmt}</td>
+      <td>${dl > 0 ? dl + ' days' : 'Expired'}</td>
+      <td>${balanceTag}</td>
+      <td>${escapeHtml(lastPaymentText)}</td>
+      <td>${statusTag}</td>
+      <td class="actions">
+        ${dl <= 5 && dl > 0 ? `<button class="small-btn whatsapp-btn" onclick="sendWhatsAppAlert('${c.id}')">📱 Alert</button>` : ''}
+        <button class="small-btn" onclick="payCustomer('${c.id}')">Pay</button>
+        ${c.balance > 0 ? `<button class="small-btn" onclick="payBalanceCustomer('${c.id}')">Pay Balance</button>` : ''}
+        <button class="small-btn" onclick="showHistory('${c.id}')">History</button>
+        <button class="small-btn" onclick="editCustomer('${c.id}')">Edit</button>
+        <button class="small-btn" onclick="removeCustomer('${c.id}')">Remove</button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  if(customers.length === 0){
+    tbody.innerHTML = `<tr><td colspan="10" class="muted">Wax macmiil ah ma jiro. Ku dar mid adigoo buuxinaya foomka kore.</td></tr>`;
+  }
+}
+
+function formatDateShort(iso){
+  if(!iso) return '-';
+  const d = new Date(iso);
+  return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate());
+}
+function pad(n){ return n<10 ? '0'+n : n; }
+
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+
+function payCustomer(id){
+  const customers = loadCustomers();
+  const c = customers.find(x => x.id == id);
+  if(!c){ alert('Customer not found'); return; }
+  
+  const amount = prompt(`Gali lacagta uu bixiyay ${c.name} (Monthly: ${c.monthlyFee}):`, c.monthlyFee);
+  if(amount === null) return;
+  const num = parseFloat(amount);
+  if(isNaN(num) || num < 0){ alert('Fadlan gali lacag sax ah.'); return; }
+
+  const now = new Date();
+  c.payments.push({ date: now.toISOString(), amount: num });
+  c.nextDue = addMonths(now, 1).toISOString();
+
+  saveCustomers(customers);
+  render();
+  alert(`✅ Payment recorded — ${c.name} waxaa laga dhigay due: ${formatDateShort(c.nextDue)}`);
+}
+
+function payBalanceCustomer(id){
+  const customers = loadCustomers();
+  const c = customers.find(x => x.id == id);
+  if(!c || c.balance <= 0){ alert('No balance to pay'); return; }
+  
+  const amount = prompt(`Pay Balance for ${c.name}\nCurrent Balance: ${c.balance}\nGali lacagta:`, c.balance);
+  if(amount === null) return;
+  const num = parseFloat(amount);
+  if(isNaN(num) || num <= 0){ alert('Fadlan gali lacag sax ah.'); return; }
+  if(num > c.balance){ alert('Lacagta aad gelisay waa ka badan balance-ka.'); return; }
+
+  const now = new Date();
+  c.payments.push({ date: now.toISOString(), amount: num, type: 'balance' });
+  c.balance = Math.max(0, c.balance - num);
+
+  saveCustomers(customers);
+  render();
+  alert(`✅ Balance payment recorded — ${c.name} haraaga cusub waa: ${c.balance}`);
+}
+
+function showHistory(id){
+  const customers = loadCustomers();
+  const c = customers.find(x => x.id == id);
+  if(!c){ alert('Customer not found'); return; }
+  if(c.payments.length === 0){ alert('Ma jiraan wax lacag ah oo hore loo diiwaan geliyey.'); return; }
+
+  let msg = `📋 History for ${c.name} (${c.number})\nBalance: ${c.balance}\nFee: ${c.monthlyFee}\n\n`;
+  c.payments.slice().reverse().forEach(p => {
+    const type = p.type === 'balance' ? '(Balance)' : '';
+    msg += `${formatDateShort(p.date)} — ${p.amount} ${type}\n`;
+  });
+  alert(msg);
+}
+
+function editCustomer(id){
+  const customers = loadCustomers();
+  const c = customers.find(x => x.id == id);
+  if(!c) return;
+  const newName = prompt('Edit name:', c.name);
+  if(newName === null) return;
+  const newNumber = prompt('Edit number:', c.number);
+  if(newNumber === null) return;
+  const newFee = prompt('Edit monthly fee:', c.monthlyFee);
+  if(newFee === null) return;
+  
+  c.name = newName.trim() || c.name;
+  c.number = newNumber.trim() || c.number;
+  c.monthlyFee = parseFloat(newFee) || c.monthlyFee;
+  
+  saveCustomers(customers);
+  render();
+}
+
+function removeCustomer(id){
+  if(!confirm('Ma hubtaa in aad tirtirayso macmiilka? Tani lama celin karo.')) return;
+  let customers = loadCustomers();
+  customers = customers.filter(x => x.id != id);
+  saveCustomers(customers);
+  render();
+}
+
+function exportData(){
+  const customers = loadCustomers();
+  const blob = new Blob([JSON.stringify(customers, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'cs_company_customers.json';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function clearAll(){
+  if(!confirm('⚠️ Clear all data? This will delete ALL customers & payments from localStorage.')) return;
+  localStorage.removeItem(STORAGE_KEY);
+  localStorage.removeItem(MESSAGE_TEMPLATE_KEY);
+  render();
+}
+
+render();
+setInterval(render, 60 * 1000);
+</script>
+</body>
+</html>
